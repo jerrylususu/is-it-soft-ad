@@ -60,18 +60,30 @@ LLM生成的代码往往需要经过调试和优化才能达到生产要求，�
                 this.analyzeContent();
             }
         });
+        this.contentInput.addEventListener('paste', (e) => {
+            setTimeout(() => {
+                this.handlePaste();
+            }, 0);
+        });
     }
 
     updateCharCount() {
         const count = this.contentInput.value.length;
         this.charCount.textContent = count;
         
-        if (count > 4500) {
+        if (count > 15000) {
             this.charCount.style.color = '#e74c3c';
-        } else if (count > 4000) {
+        } else if (count > 12000) {
             this.charCount.style.color = '#f39c12';
         } else {
             this.charCount.style.color = '#666';
+        }
+    }
+
+    handlePaste() {
+        const content = this.contentInput.value;
+        if (content.length >= 16384) {
+            this.showMessage('粘贴内容已截断至16384个字符');
         }
     }
 
@@ -88,11 +100,6 @@ LLM生成的代码往往需要经过调试和优化才能达到生产要求，�
         
         if (!content) {
             this.showMessage('请输入需要分析的文本内容');
-            return;
-        }
-
-        if (content.length < 50) {
-            this.showMessage('文本内容太短，请输入至少50个字符');
             return;
         }
 
