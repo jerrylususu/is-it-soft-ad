@@ -1,0 +1,20 @@
+[project]
+name = "250914-is-it-soft-ad"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.116.1",
+    "openai>=1.107.2",
+    "opentelemetry-api>=1.35.0",
+    "opentelemetry-instrumentation>=0.56b0",
+    "opentelemetry-instrumentation-fastapi>=0.56b0",
+    "opentelemetry-sdk>=1.35.0",
+    "partial-json-parser>=0.2.1.1.post6",
+    "pydantic>=2.11.9",
+    "python-dotenv>=1.1.1",
+    "python-multipart>=0.0.20",
+    "uptrace>=1.35.0",
+    "uvicorn[standard]>=0.35.0",
+]

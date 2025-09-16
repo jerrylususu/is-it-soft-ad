@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>软文检测器</title>
+    <link rel="stylesheet" href="style.css">
+    <!-- Google tag (gtag.js) -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-R01JLDY2KE"></script>
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+        gtag('js', new Date());
+
+        gtag('config', 'G-R01JLDY2KE');
+    </script>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>软文检测器</h1>
+            <p>智能识别隐蔽的商业推广内容</p>
+        </div>
+        
+        <div class="input-section">
+            <div class="input-header">
+                <h2>输入文本内容</h2>
+                <div class="char-count">
+                    <span id="charCount">0</span> 字符
+                </div>
+            </div>
+            <textarea 
+                id="contentInput" 
+                placeholder="请输入需要检测的文章内容..."
+                maxlength="5000"
+            ></textarea>
+            <div class="button-group">
+                <button id="loadExampleBtn" class="load-example-btn">加载示例</button>
+                <button id="clearTextBtn" class="clear-text-btn">清空文本</button>
+                <button id="analyzeBtn" class="analyze-btn">
+                    <span class="btn-text">开始分析</span>
+                    <span class="loading-spinner" style="display: none;"></span>
+                </button>
+            </div>
+        </div>
+        
+        <div id="resultSection" class="result-section" style="display: none;">
+            <h2>分析结果</h2>
+            
+            <div class="result-card">
+                <div class="result-header">
+                    <div class="result-verdict">
+                        <span id="verdictText" class="verdict-text"></span>
+                        <span id="confidenceBadge" class="confidence-badge"></span>
+                    </div>
+                </div>
+                
+                <div class="result-details">
+                    <div class="detail-section">
+                        <h3>详细分析</h3>
+                        <div id="reasoningContent" class="reasoning-content"></div>
+                    </div>
+                    
+                    <div class="detail-grid">
+                        <div class="detail-item">
+                            <h4>潜在广告主</h4>
+                            <p id="advertiserInfo">未识别</p>
+                        </div>
+                        <div class="detail-item">
+                            <h4>目标人群</h4>
+                            <p id="targetInfo">未识别</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+        </div>
+        
+        <div class="footer">
+            <p>基于 AI 技术的软文检测服务</p>
+            <div class="footer-links">
+                <a href="https://github.com/jerrylususu/is-it-soft-ad/issues" target="_blank" class="footer-link">反馈建议</a>
+                <a href="https://github.com/jerrylususu/is-it-soft-ad" target="_blank" class="footer-link">源代码</a>
+            </div>
+        </div>
+    </div>
+    
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="script.js"></script>
+</body>
+</html>
