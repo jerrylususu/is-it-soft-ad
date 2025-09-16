@@ -1,9 +1,10 @@
 class SoftAdDetector {
     constructor() {
-        this.apiUrl = '/v1/is_soft_ad';
-        this.streamApiUrl = '/v1/is_soft_ad_stream';
-        this.taskSubmitUrl = '/v1/submit_task';
-        this.taskStreamUrl = '/v1/task_stream';
+        this.apiBase = 'https://lhus1.nekonull.me/p-softad';
+        this.apiUrl = this.apiBase + '/v1/is_soft_ad';
+        this.streamApiUrl = this.apiBase + '/v1/is_soft_ad_stream';
+        this.taskSubmitUrl = this.apiBase + '/v1/submit_task';
+        this.taskStreamUrl = this.apiBase + '/v1/task_stream';
         this.useStreaming = true; // Enable streaming by default
         this.currentTaskId = null;
         this.exampleText = `### 大模型时代的技术民主化：从代码生成到应用落地的距离正在缩短
