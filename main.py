@@ -3,6 +3,7 @@ load_dotenv()
 
 
 import json
+import toml
 import os
 import time
 import uuid
@@ -40,65 +41,18 @@ app.add_middleware(
 )
 
 
-class GCRA:
-    def __init__(self, rate=1000, burst=5000):
-        self.rate = rate  # requests per second
-        self.burst = burst  # maximum burst size
-        self.tat = 0  # Theoretical Arrival Time (when bucket will be full)
-        self.emission_interval = 1.0 / rate if rate > 0 else 0
-        self.storage_file = "gcra_data.json"
-        self.load_data()
+from ratelimit import limits, sleep_and_retry
 
-    def load_data(self):
-        if os.path.exists(self.storage_file):
-            try:
-                with open(self.storage_file, 'r') as f:
-                    data = json.load(f)
-                    self.tat = data.get('tat', 0)
-            except:
-                self.tat = 0
+# Rate limiters
+@sleep_and_retry
+@limits(calls=1000000, period=60)  # 1M characters per minute
+def check_character_rate_limit(content_length: int = 1):
+    return True
 
-    def save_data(self):
-        try:
-            with open(self.storage_file, 'w') as f:
-                json.dump({'tat': self.tat}, f)
-        except:
-            pass
-
-    def check_rate_limit(self, content_length: int = 1) -> tuple[bool, float]:
-        current_time = time.time()
-        
-        # Load current TAT (might have been updated by other processes)
-        self.load_data()
-        
-        # Calculate arrival time at which the next request can be accepted
-        # TAT = max(current TAT, current time)
-        tat = max(self.tat, current_time)
-        
-        # Calculate the earliest arrival time for this request
-        # New TAT = TAT + (content_length * emission_interval)
-        new_tat = tat + (content_length * self.emission_interval)
-        
-        # Calculate limit (current time + burst capacity)
-        limit = current_time + (self.burst * self.emission_interval)
-        
-        # Check if we can accept this request
-        if new_tat <= limit:
-            # Update TAT
-            self.tat = new_tat
-            self.save_data()
-            return True, 0
-        else:
-            # Calculate retry after time
-            retry_after = new_tat - limit
-            return False, max(0, retry_after)
-
-
-# Character rate limiter: 1M characters per minute (16,666 chars/sec)
-char_rate_limiter = GCRA(rate=1000000/60, burst=1000000)
-
-# Request rate limiter: 30 requests per minute 
-req_rate_limiter = GCRA(rate=30/60, burst=5)
+@sleep_and_retry
+@limits(calls=30, period=60)  # 30 requests per minute
+def check_request_rate_limit():
+    return True
 
 # In-memory task storage
 task_storage: Dict[str, Dict] = {}
@@ -118,18 +72,30 @@ class TaskSubmissionResponse(BaseModel):
 
 
 class SoftAdResponse(BaseModel):
-    is_soft_ad: bool
+    level: int
+    level_name: str
     confidence: str
     reasoning: str
     ad_advertiser: Optional[str] = None
     ad_target: Optional[str] = None
 
 
+def get_level_name(level: int) -> str:
+    level_names = {
+        0: "无推广",
+        1: "轻度植入",
+        2: "明确广告",
+        3: "隐蔽软文",
+        4: "恶意误导"
+    }
+    return level_names.get(level, "未知")
+
+
 def load_prompt():
     try:
-        with open("prompt.json", "r", encoding="utf-8") as f:
-            prompt_data = json.load(f)
-            return prompt_data.get("system", ""), prompt_data.get("before_text", ""), prompt_data.get("after_text", "")
+        with open("prompt.toml", "r", encoding="utf-8") as f:
+            prompt_data = toml.load(f)
+            return prompt_data["prompt"]["system"], prompt_data["prompt"]["before_text"], prompt_data["prompt"]["after_text"]
     except:
         return "你是一个资深的媒体编辑和事实核查员。", "", ""
 
@@ -138,15 +104,18 @@ def load_prompt():
 async def submit_task(request: Request, task_request: TaskSubmissionRequest):
     content_length = len(task_request.content)
     
-    # Check request count rate limit (10 per minute)
-    req_allowed, req_retry_after = req_rate_limiter.check_rate_limit(1)
-    if not req_allowed:
-        raise HTTPException(status_code=429, detail=f"Request rate limit exceeded (30/minute). Retry after {req_retry_after:.1f} seconds")
+    # Check request count rate limit (30 per minute)
+    try:
+        check_request_rate_limit()
+    except Exception as e:
+        raise HTTPException(status_code=429, detail=f"Request rate limit exceeded (30/minute). {str(e)}")
     
     # Check character count rate limit (1M per minute)
-    char_allowed, char_retry_after = char_rate_limiter.check_rate_limit(content_length)
-    if not char_allowed:
-        raise HTTPException(status_code=429, detail=f"Character rate limit exceeded (1M/minute). Retry after {char_retry_after:.1f} seconds")
+    try:
+        for _ in range(content_length):
+            check_character_rate_limit()
+    except Exception as e:
+        raise HTTPException(status_code=429, detail=f"Character rate limit exceeded (1M/minute). {str(e)}")
     
     task_id = str(uuid.uuid4())
     
@@ -220,8 +189,10 @@ async def stream_task_result(task_id: str):
                             partial_data = loads(clean_json, Allow.ALL)
 
                             # Convert to SoftAdResponse format
+                            level = partial_data.get("level", 0)
                             stream_response = {
-                                "is_soft_ad": partial_data.get("is_soft_ad", False),
+                                "level": level,
+                                "level_name": get_level_name(level),
                                 "confidence": partial_data.get("confidence", "medium"),
                                 "reasoning": partial_data.get("reasoning", ""),
                                 "ad_advertiser": partial_data.get("ad_advertiser"),
@@ -252,8 +223,10 @@ async def stream_task_result(task_id: str):
                 final_text = final_text.strip()
                 
                 final_data = json.loads(final_text)
+                level = final_data.get("level", 0)
                 final_response = {
-                    "is_soft_ad": final_data.get("is_soft_ad", False),
+                    "level": level,
+                    "level_name": get_level_name(level),
                     "confidence": final_data.get("confidence", "medium"),
                     "reasoning": final_data.get("reasoning", "No reasoning provided"),
                     "ad_advertiser": final_data.get("ad_advertiser"),
@@ -266,7 +239,8 @@ async def stream_task_result(task_id: str):
             except json.JSONDecodeError:
                 # Fallback for non-JSON responses
                 fallback_response = {
-                    "is_soft_ad": "是" in accumulated_text or "true" in accumulated_text.lower(),
+                    "level": 0,
+                    "level_name": "无推广",
                     "confidence": "medium",
                     "reasoning": accumulated_text,
                     "ad_advertiser": None,

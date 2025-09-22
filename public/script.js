@@ -1,12 +1,10 @@
 class SoftAdDetector {
     constructor() {
-        this.apiBase = 'https://lhus1.nekonull.me/p-softad';
-        this.apiUrl = this.apiBase + '/v1/is_soft_ad';
-        this.streamApiUrl = this.apiBase + '/v1/is_soft_ad_stream';
-        this.taskSubmitUrl = this.apiBase + '/v1/submit_task';
-        this.taskStreamUrl = this.apiBase + '/v1/task_stream';
+        this.taskSubmitUrl = '/v1/submit_task';
+        this.taskStreamUrl = '/v1/task_stream';
         this.useStreaming = true; // Enable streaming by default
         this.currentTaskId = null;
+        this.levelsList = null;
         this.exampleText = `### 大模型时代的技术民主化：从代码生成到应用落地的距离正在缩短
 
 近年来，大型语言模型（LLM）的快速发展正在重新定义技术门槛。GPT-4、Claude等模型展示出的代码生成能力令人惊叹，甚至能够根据自然语言描述生成完整的网页代码。然而，当我们深入实践层面会发现，从代码片段到可部署的企业级应用之间，仍然存在着一条不容忽视的鸿沟。
@@ -32,6 +30,7 @@ LLM生成的代码往往需要经过调试和优化才能达到生产要求，�
 技术的终极目标不是取代开发者，而是增强人类创造力。无论是LLM还是新型开发平台，其价值都在于帮助我们摆脱重复性工作，将更多精力投入到真正需要创新和思维的领域。在这个过程中，选择正确的工具链往往比单纯追求技术先进性更加重要。`;
         this.initializeElements();
         this.bindEvents();
+        this.displayLevelsList(); // Show levels on page load
     }
 
     initializeElements() {
@@ -48,6 +47,11 @@ LLM生成的代码往往需要经过调试和优化才能达到生产要求，�
         this.advertiserInfo = document.getElementById('advertiserInfo');
         this.targetInfo = document.getElementById('targetInfo');
         this.clearTextBtn = document.getElementById('clearTextBtn');
+        this.levelsList = document.getElementById('levelsList');
+        this.progressSection = document.getElementById('progressSection');
+        this.progressFill = document.querySelector('.progress-fill');
+        this.countdownText = document.getElementById('countdownText');
+        this.countdownInterval = null;
     }
 
     bindEvents() {
@@ -92,6 +96,7 @@ LLM生成的代码往往需要经过调试和优化才能达到生产要求，�
         this.updateCharCount();
         this.clearResults();
         this.resultSection.style.display = 'none';
+        this.displayLevelsList(); // Reset levels to normal state
         this.contentInput.focus();
     }
 
@@ -105,40 +110,17 @@ LLM生成的代码往往需要经过调试和优化才能达到生产要求，�
 
         this.setLoadingState(true);
         this.clearResults();
+        this.displayLevelsList(); // Reset levels to normal state when starting new analysis
         
-        if (this.useStreaming) {
-            await this.analyzeContentStream(content);
-        } else {
-            await this.analyzeContentRegular(content);
-        }
+        // Show progress bar and start countdown
+        this.progressSection.style.display = 'block';
+        this.resultSection.style.display = 'none';
+        this.progressFill.style.width = '0%';
+        this.startCountdown();
+        
+        await this.analyzeContentStream(content);
     }
 
-    async analyzeContentRegular(content) {
-        try {
-            const response = await fetch(this.apiUrl, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({ content })
-            });
-
-            if (!response.ok) {
-                const errorData = await response.json().catch(() => ({}));
-                throw new Error(errorData.detail || `HTTP error! status: ${response.status}`);
-            }
-
-            const result = await response.text();
-            const parsedResult = this.parseResponse(result);
-            this.displayResult(parsedResult);
-            
-        } catch (error) {
-            console.error('Analysis error:', error);
-            this.showMessage(`分析失败: ${error.message}`);
-        } finally {
-            this.setLoadingState(false);
-        }
-    }
 
     async analyzeContentStream(content) {
         try {
@@ -199,6 +181,8 @@ LLM生成的代码往往需要经过调试和优化才能达到生产要求，�
             console.error('Stream analysis error:', error);
             this.showMessage(`分析失败: ${error.message}`);
             this.setLoadingState(false);
+            this.progressSection.style.display = 'none';
+            this.stopCountdown();
             this.currentTaskId = null;
         }
     }
@@ -207,7 +191,8 @@ LLM生成的代码往往需要经过调试和优化才能达到生产要求，�
         try {
             const data = JSON.parse(responseText);
             return {
-                is_soft_ad: Boolean(data.is_soft_ad),
+                level: data.level || 0,
+                level_name: data.level_name || '无推广',
                 confidence: data.confidence || 'medium',
                 reasoning: data.reasoning || 'No reasoning provided',
                 ad_advertiser: data.ad_advertiser || null,
@@ -220,19 +205,22 @@ LLM生成的代码往往需要经过调试和优化才能达到生产要求，�
 
     extractDataFromText(text) {
         const patterns = {
-            isSoftAd: /(?:是软文|是.*软文|true|yes)/i,
+            level: /(?:等级|级别|level)[:：]\s*(\d)/i,
             confidence: /(?:置信度|confidence)[:：]\s*(低|中|高|low|medium|high)/i,
             advertiser: /(?:广告主|广告商|推广|品牌)[:：]\s*([^\n]+)/i,
             target: /(?:目标|受众|群体)[:：]\s*([^\n]+)/i
         };
 
-        const isSoftAdMatch = text.match(patterns.isSoftAd);
+        const levelMatch = text.match(patterns.level);
         const confidenceMatch = text.match(patterns.confidence);
         const advertiserMatch = text.match(patterns.advertiser);
         const targetMatch = text.match(patterns.target);
 
+        const level = levelMatch ? parseInt(levelMatch[1]) : 0;
+
         return {
-            is_soft_ad: isSoftAdMatch ? true : false,
+            level: level,
+            level_name: this.getLevelName(level),
             confidence: confidenceMatch ? confidenceMatch[1] : 'medium',
             reasoning: text,
             ad_advertiser: advertiserMatch ? advertiserMatch[1].trim() : null,
@@ -241,16 +229,26 @@ LLM生成的代码往往需要经过调试和优化才能达到生产要求，�
     }
 
     displayResult(result) {
-        this.verdictText.textContent = result.is_soft_ad ? '是软文' : '不是软文';
-        this.verdictText.className = `verdict-text ${result.is_soft_ad ? 'soft-ad' : 'not-soft-ad'}`;
+        this.verdictText.textContent = result.level_name;
+        this.verdictText.className = `verdict-text level-${result.level}`;
         
         this.confidenceBadge.textContent = this.getConfidenceText(result.confidence);
         this.confidenceBadge.className = `confidence-badge ${result.confidence}`;
         
         this.reasoningContent.innerHTML = this.formatReasoning(result.reasoning);
         
-        this.advertiserInfo.textContent = result.ad_advertiser || '未识别';
-        this.targetInfo.textContent = result.ad_target || '未识别';
+        // Display levels list with identified level highlighted
+        this.displayLevelsList(result.level);
+        
+        // Hide advertiser and target info if level is 0
+        const detailGrid = document.querySelector('.detail-grid');
+        if (result.level === 0) {
+            detailGrid.style.display = 'none';
+        } else {
+            detailGrid.style.display = 'grid';
+            this.advertiserInfo.textContent = result.ad_advertiser || '未识别';
+            this.targetInfo.textContent = result.ad_target || '未识别';
+        }
         
         this.resultSection.style.display = 'block';
     }
@@ -262,14 +260,20 @@ LLM生成的代码往往需要经过调试和优化才能达到生产要求，�
             return;
         }
 
+        // Hide progress bar and stop countdown when streaming starts
+        if (this.progressSection.style.display === 'block') {
+            this.progressSection.style.display = 'none';
+            this.stopCountdown();
+        }
+
         // Show result section if it's the first update
         if (this.resultSection.style.display === 'none') {
             this.resultSection.style.display = 'block';
         }
 
         // Update verdict
-        this.verdictText.textContent = result.is_soft_ad ? '是软文' : '不是软文';
-        this.verdictText.className = `verdict-text ${result.is_soft_ad ? 'soft-ad' : 'not-soft-ad'}`;
+        this.verdictText.textContent = result.level_name;
+        this.verdictText.className = `verdict-text level-${result.level}`;
         
         // Update confidence
         this.confidenceBadge.textContent = this.getConfidenceText(result.confidence);
@@ -295,15 +299,37 @@ LLM生成的代码往往需要经过调试和优化才能达到生产要求，�
             }
         }
         
-        // Update advertiser and target info
-        if (result.ad_advertiser) {
-            this.advertiserInfo.textContent = result.ad_advertiser;
+        // Update levels list when level is determined
+        if (result.level !== undefined) {
+            this.displayLevelsList(result.level);
         }
-        if (result.ad_target) {
-            this.targetInfo.textContent = result.ad_target;
+        
+        // Update advertiser and target info, hide if level is 0
+        const detailGrid = document.querySelector('.detail-grid');
+        if (result.level === 0) {
+            detailGrid.style.display = 'none';
+        } else {
+            detailGrid.style.display = 'grid';
+            if (result.ad_advertiser) {
+                this.advertiserInfo.textContent = result.ad_advertiser;
+            }
+            if (result.ad_target) {
+                this.targetInfo.textContent = result.ad_target;
+            }
         }
         
         // Note: Removed automatic scrolling to preserve user's scroll position
+    }
+
+    getLevelName(level) {
+        const levelNames = {
+            0: '无推广',
+            1: '轻度植入',
+            2: '明确广告',
+            3: '隐蔽软文',
+            4: '恶意误导'
+        };
+        return levelNames[level] || '未知';
     }
 
     getConfidenceText(confidence) {
@@ -322,6 +348,94 @@ LLM生成的代码往往需要经过调试和优化才能达到生产要求，�
         return marked.parse(reasoning);
     }
 
+    displayLevelsList(identifiedLevel = null) {
+        const levelDefinitions = [
+            {
+                level: 0,
+                name: '无推广',
+                description: '纯粹信息/观点分享',
+                characteristics: '文章内容完全基于事实、经验或独立观点进行阐述。不存在任何形式的产品、品牌、服务或机构的推介。',
+                purpose: '提供价值、分享知识、表达观点、引发讨论。',
+                keywords: '我个人觉得、据XX数据显示、一般来说、试用了好几款',
+                example: '一篇客观评测不同品牌空气炸锅的文章，结论是没有绝对第一，各有优劣。'
+            },
+            {
+                level: 1,
+                name: '轻度植入',
+                description: '内容为主，推广为辅',
+                characteristics: '文章核心是提供有价值的内容（如攻略、教程、知识科普），推广信息作为内容的一部分自然出现，并非文章首要目标。',
+                purpose: '以优质内容建立信任，间接提升品牌好感或产品认知。',
+                keywords: '我自己在用、搭配XX产品效果更好、这里推荐一个我常用的',
+                example: '一篇详细的《新手露营必备清单》攻略，在"炊具"部分提到"我用的XX品牌的炉头，很轻便耐用"，并附上链接。'
+            },
+            {
+                level: 2,
+                name: '明确广告',
+                description: '告知式推广',
+                characteristics: '文章的核心目的就是推广，且开宗明义或明确告知读者此为广告、合作内容。内容围绕产品/品牌的优点展开，但意图公开透明。',
+                purpose: '直接进行产品宣传、品牌曝光或获取销售线索。',
+                keywords: '本文为品牌合作、广告、赞助、感谢XX品牌提供',
+                example: '标题为《XX品牌全新一代手机体验报告》的合作文章，开头明确标注"合作出品"。'
+            },
+            {
+                level: 3,
+                name: '隐蔽软文',
+                description: '伪装式推广',
+                characteristics: '文章的核心目的是推广，但故意模仿Level 0或Level 1的内容形式，试图隐藏其商业意图，让读者在无戒备心理下接受营销信息。',
+                purpose: '在读者未察觉的情况下影响其心智或行为，规避广告审查。',
+                keywords: '通篇以"小编亲测"、"朋友推荐"、"最近爆火"等第三方或亲身经历的口吻叙述，回避"广告"标识',
+                example: '一篇以《震惊！25岁女生体检出结节，医生建议她换掉这件日常用品》为标题的文章，内容实则为某品牌净水器的广告。'
+            },
+            {
+                level: 4,
+                name: '恶意误导',
+                description: '虚假/欺诈性信息',
+                characteristics: '在Level 3的基础上，不仅隐藏意图，还包含无法证实的虚假数据、捏造的用户案例、夸大甚至欺诈性的宣传',
+                purpose: '通过欺骗手段实现转化或销售。',
+                keywords: '百分百有效、独家内部渠道、稳赚不赔、几天见效、彻底根治',
+                example: '一篇伪装成养生科普的文章，宣传某种未经科学验证的保健品能"根治糖尿病"。'
+            }
+        ];
+
+        let levelsHTML = '';
+        levelDefinitions.forEach(levelDef => {
+            const isIdentified = identifiedLevel !== null && levelDef.level === identifiedLevel;
+            const levelId = `level-${levelDef.level}`;
+            
+            levelsHTML += `
+                <div class="level-item ${isIdentified ? 'identified' : ''} ${identifiedLevel !== null && !isIdentified ? 'grayed-out' : ''}">
+                    <div class="level-header" onclick="toggleLevel('${levelId}')">
+                        <div class="level-title">
+                            <span class="level-number">Level ${levelDef.level}</span>
+                            <span class="level-name">${levelDef.name}</span>
+                            ${isIdentified ? '<span class="identified-badge">识别结果</span>' : ''}
+                        </div>
+                        <span class="toggle-icon" id="${levelId}-icon">▼</span>
+                    </div>
+                    <div class="level-content" id="${levelId}">
+                        <div class="level-description">
+                            <strong>描述：</strong>${levelDef.description}
+                        </div>
+                        <div class="level-characteristics">
+                            <strong>特征：</strong>${levelDef.characteristics}
+                        </div>
+                        <div class="level-purpose">
+                            <strong>目的：</strong>${levelDef.purpose}
+                        </div>
+                        <div class="level-keywords">
+                            <strong>判断关键词：</strong>${levelDef.keywords}
+                        </div>
+                        <div class="level-example">
+                            <strong>示例：</strong>${levelDef.example}
+                        </div>
+                    </div>
+                </div>
+            `;
+        });
+
+        this.levelsList.innerHTML = levelsHTML;
+    }
+
     setLoadingState(loading) {
         this.analyzeBtn.disabled = loading;
         this.btnText.style.display = loading ? 'none' : 'block';
@@ -333,6 +447,7 @@ LLM生成的代码往往需要经过调试和优化才能达到生产要求，�
         this.updateCharCount();
         this.clearResults();
         this.resultSection.style.display = 'none';
+        this.displayLevelsList(); // Reset levels to normal state
         this.contentInput.focus();
     }
 
@@ -348,6 +463,7 @@ LLM生成的代码往往需要经过调试和优化才能达到生产要求，�
         this.updateCharCount();
         this.clearResults();
         this.resultSection.style.display = 'none';
+        this.displayLevelsList(); // Reset levels to normal state
         this.contentInput.focus();
     }
 
@@ -357,6 +473,42 @@ LLM生成的代码往往需要经过调试和优化才能达到生产要求，�
         this.reasoningContent.innerHTML = '';
         this.advertiserInfo.textContent = '';
         this.targetInfo.textContent = '';
+        // Reset detail grid visibility
+        const detailGrid = document.querySelector('.detail-grid');
+        if (detailGrid) {
+            detailGrid.style.display = 'grid';
+        }
+    }
+
+    startCountdown() {
+        let timeLeft = 30;
+        let startTime = Date.now();
+        this.countdownText.textContent = timeLeft;
+        
+        this.countdownInterval = setInterval(() => {
+            const elapsed = Date.now() - startTime;
+            const progress = Math.min((elapsed / 30000) * 100, 100);
+            this.progressFill.style.width = `${progress}%`;
+            
+            const newTimeLeft = Math.max(30 - Math.floor(elapsed / 1000), 0);
+            if (newTimeLeft !== timeLeft) {
+                timeLeft = newTimeLeft;
+                this.countdownText.textContent = timeLeft;
+            }
+            
+            if (progress >= 100) {
+                clearInterval(this.countdownInterval);
+                this.countdownInterval = null;
+            }
+        }, 50); // Update every 50ms for smooth animation
+    }
+    
+    stopCountdown() {
+        if (this.countdownInterval) {
+            clearInterval(this.countdownInterval);
+            this.countdownInterval = null;
+        }
+        this.progressFill.style.width = '100%';
     }
 
     showMessage(message) {
@@ -385,6 +537,22 @@ LLM生成的代码往往需要经过调试和优化才能达到生产要求，�
                 document.body.removeChild(messageDiv);
             }, 300);
         }, 3000);
+    }
+}
+
+// Global function for toggling level content
+function toggleLevel(levelId) {
+    const content = document.getElementById(levelId);
+    const icon = document.getElementById(levelId + '-icon');
+    
+    if (content.style.display === 'none' || content.style.display === '') {
+        content.style.display = 'block';
+        icon.textContent = '▼';
+        icon.style.transform = 'rotate(0deg)';
+    } else {
+        content.style.display = 'none';
+        icon.textContent = '▶';
+        icon.style.transform = 'rotate(-90deg)';
     }
 }
 
