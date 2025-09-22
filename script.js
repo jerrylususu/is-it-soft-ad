@@ -1,7 +1,8 @@
 class SoftAdDetector {
     constructor() {
-        this.taskSubmitUrl = '/v1/submit_task';
-        this.taskStreamUrl = '/v1/task_stream';
+        this.apiBase = 'https://lhus1.nekonull.me/p-softad';
+        this.taskSubmitUrl = this.apiBase + '/v1/submit_task';
+        this.taskStreamUrl = this.apiBase + '/v1/task_stream';
         this.useStreaming = true; // Enable streaming by default
         this.currentTaskId = null;
         this.levelsList = null;
